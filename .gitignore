@@ -1,0 +1,9 @@
+node_modules
+.next
+.vercel
+.env*
+next-env.d.ts
+*.tsbuildinfo
+__pycache__
+.venv
+.DS_Store

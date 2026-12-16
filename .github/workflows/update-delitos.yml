@@ -1,0 +1,53 @@
+name: Update delitos data
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: update-delitos
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE_TITLE: "Delitos: the data could not be updated"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pipeline/requirements.txt
+      - run: pip install -q -r pipeline/requirements.txt
+      - id: data
+        run: python pipeline/delitos/update.py
+      - name: Save the new data
+        if: steps.data.outputs.cutoff
+        env:
+          CUTOFF: ${{ steps.data.outputs.cutoff }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pipeline/delitos/state.json src/modules/delitos/data.json
+          git diff --cached --quiet && exit 0
+          git commit -m "update delitos with cases up to $CUTOFF"
+          git push
+      - name: Open or close the issue
+        env:
+          PROBLEM: ${{ steps.data.outputs.problem }}
+        run: |
+          open=$(gh issue list --state open --search "in:title \"$ISSUE_TITLE\"" --json number --jq '.[0].number // empty')
+          if [ -n "$PROBLEM" ] && [ -z "$open" ]; then
+            gh issue create --title "$ISSUE_TITLE" --body "The site keeps the last good data. Reason: $PROBLEM"
+          fi
+          if [ -z "$PROBLEM" ] && [ -n "$open" ]; then
+            gh issue close "$open" --comment "The last check worked."
+          fi
